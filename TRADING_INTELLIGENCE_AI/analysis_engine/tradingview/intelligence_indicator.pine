@@ -1,0 +1,118 @@
+
+//@version=6
+indicator("Trading Intelligence AI - SMC", overlay=true, max_boxes_count=200, max_labels_count=200)
+
+// Settings
+leftBars = input.int(3, "Swing Left", minval=1)
+rightBars = input.int(3, "Swing Right", minval=1)
+obLookback = input.int(20, "OB Search Lookback", minval=2)
+zoneExtension = input.int(50, "Zone Extension", minval=5)
+
+// Confirmed pivots
+pivotHigh = ta.pivothigh(high, leftBars, rightBars)
+pivotLow = ta.pivotlow(low, leftBars, rightBars)
+
+// Remember latest swing levels
+var float lastHigh = na
+var float lastLow = na
+var bool highBroken = false
+var bool lowBroken = false
+
+if not na(pivotHigh)
+    lastHigh := pivotHigh
+    highBroken := false
+
+    // Supply zone
+    box.new(
+         left=bar_index-rightBars,
+         top=high[rightBars],
+         right=bar_index+zoneExtension,
+         bottom=low[rightBars],
+         bgcolor=color.new(color.red, 88),
+         border_color=color.red,
+         text="SUPPLY",
+         text_color=color.red
+         )
+
+if not na(pivotLow)
+    lastLow := pivotLow
+    lowBroken := false
+
+    // Demand zone
+    box.new(
+         left=bar_index-rightBars,
+         top=high[rightBars],
+         right=bar_index+zoneExtension,
+         bottom=low[rightBars],
+         bgcolor=color.new(color.blue, 88),
+         border_color=color.blue,
+         text="DEMAND",
+         text_color=color.blue
+         )
+
+// Bullish BOS
+bullishBOS = not na(lastHigh) and not highBroken and close > lastHigh
+
+if bullishBOS
+    highBroken := true
+
+    label.new(
+         bar_index,
+         high,
+         "BULLISH BOS",
+         style=label.style_label_up,
+         color=color.green,
+         textcolor=color.white
+         )
+
+    // Find latest bearish candle
+    for j = 1 to obLookback
+        if close[j] < open[j]
+            box.new(
+                 left=bar_index-j,
+                 top=high[j],
+                 right=bar_index+zoneExtension,
+                 bottom=low[j],
+                 bgcolor=color.new(color.green, 85),
+                 border_color=color.green,
+                 text="BULLISH OB",
+                 text_color=color.white
+                 )
+            break
+
+// Bearish BOS
+bearishBOS = not na(lastLow) and not lowBroken and close < lastLow
+
+if bearishBOS
+    lowBroken := true
+
+    label.new(
+         bar_index,
+         low,
+         "BEARISH BOS",
+         style=label.style_label_down,
+         color=color.red,
+         textcolor=color.white
+         )
+
+    // Find latest bullish candle
+    for j = 1 to obLookback
+        if close[j] > open[j]
+            box.new(
+                 left=bar_index-j,
+                 top=high[j],
+                 right=bar_index+zoneExtension,
+                 bottom=low[j],
+                 bgcolor=color.new(color.red, 85),
+                 border_color=color.red,
+                 text="BEARISH OB",
+                 text_color=color.white
+                 )
+            break
+
+// EMA reference lines
+ema20 = ta.ema(close, 20)
+ema50 = ta.ema(close, 50)
+
+plot(ema20, "EMA 20", color=color.yellow)
+plot(ema50, "EMA 50", color=color.orange)

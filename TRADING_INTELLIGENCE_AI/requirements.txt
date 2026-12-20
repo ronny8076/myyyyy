@@ -1,0 +1,7 @@
+
+streamlit
+pandas
+yfinance
+plotly
+requests
+google-genai>=1.0.0
