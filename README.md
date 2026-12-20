@@ -1,0 +1,2 @@
+# myyyyy
+trading intelligence ai
