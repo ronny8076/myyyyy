@@ -5,6 +5,11 @@ import pandas as pd
 import html
 import textwrap
 from datetime import datetime
+
+try:
+    from streamlit_autorefresh import st_autorefresh
+except ImportError:
+    st_autorefresh = None
 import os
 import time
 import sqlite3
@@ -944,6 +949,34 @@ if "updated" not in st.session_state:
 if "refresh_error" not in st.session_state:
     st.session_state.refresh_error = None
 
+if "market_data_last_fetch_epoch" not in st.session_state:
+    st.session_state.market_data_last_fetch_epoch = 0.0
+
+# Yahoo Finance is polled conservatively. The source still controls actual quote latency.
+AUTO_REFRESH_SECONDS = 60
+if st_autorefresh is not None:
+    st_autorefresh(interval=AUTO_REFRESH_SECONDS * 1000, key="nexus_market_data_auto_refresh")
+
+now_epoch = time.time()
+should_auto_fetch = (
+    st.session_state.market_data is None
+    or now_epoch - st.session_state.market_data_last_fetch_epoch >= AUTO_REFRESH_SECONDS
+)
+if should_auto_fetch:
+    try:
+        fresh_market_data = get_market_data()
+        if fresh_market_data:
+            st.session_state.market_data = fresh_market_data
+            st.session_state.updated = datetime.now().strftime("%d %b %Y | %H:%M:%S")
+            st.session_state.market_data_last_fetch_epoch = now_epoch
+            st.session_state.refresh_error = None
+        elif st.session_state.market_data is None:
+            st.session_state.refresh_error = "Yahoo Finance returned no market candles. Please retry shortly."
+            st.session_state.market_data_last_fetch_epoch = now_epoch
+    except Exception as error:
+        st.session_state.refresh_error = f"Automatic market-data refresh failed: {error}"
+        st.session_state.market_data_last_fetch_epoch = now_epoch
+
 if "virtual_balance" not in st.session_state:
     st.session_state.virtual_balance = 10000.0
 
@@ -1065,6 +1098,7 @@ with st.sidebar:
                 st.session_state.updated = datetime.now().strftime(
                     "%d %b %Y | %H:%M:%S"
                 )
+                st.session_state.market_data_last_fetch_epoch = time.time()
                 st.session_state.refresh_error = None
 
             except Exception as error:
@@ -1117,6 +1151,11 @@ st.markdown(f"""
 
 if st.session_state.refresh_error:
     st.error(st.session_state.refresh_error)
+
+if st_autorefresh is None:
+    st.caption("Auto-refresh package missing — install `streamlit-autorefresh` to enable 60-second automatic refresh.")
+else:
+    st.caption("Market data auto-refresh: every 60 seconds · Yahoo Finance 15-minute candles · availability/latency may vary.")
 
 if st.session_state.market_data is None:
     st.info(
