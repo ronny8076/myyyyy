@@ -7,6 +7,9 @@ import textwrap
 from datetime import datetime
 import os
 import time
+import sqlite3
+import json
+import uuid
 
 from agents.market_data_agent import get_market_data
 from agents.technical_agent import technical_agent
@@ -19,6 +22,70 @@ from analysis_engine.important_zone_visualizer import create_important_zone_char
 # =========================================================
 # GEMINI TRADING ASSISTANT - CORE HELPERS
 # =========================================================
+
+ASSISTANT_DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assistant_history.db")
+
+
+def assistant_db_connection():
+    """SQLite-backed chat archive. Keeps conversations across Streamlit reruns."""
+    connection = sqlite3.connect(ASSISTANT_DB_PATH, timeout=15)
+    connection.execute("""CREATE TABLE IF NOT EXISTS assistant_chats (
+        session_id TEXT NOT NULL, chat_id TEXT NOT NULL, title TEXT NOT NULL,
+        messages TEXT NOT NULL, updated_at TEXT NOT NULL,
+        PRIMARY KEY (session_id, chat_id)
+    )""")
+    connection.commit()
+    return connection
+
+
+def save_assistant_chat():
+    session_id = st.session_state.get("assistant_session_id")
+    chat_id = st.session_state.get("assistant_chat_id")
+    messages = st.session_state.get("assistant_history", [])
+    if not session_id or not chat_id or not messages:
+        return
+    first_user = next((m.get("content", "") for m in messages if m.get("role") == "user"), "New conversation")
+    title = " ".join(str(first_user).split())[:64] or "New conversation"
+    connection = assistant_db_connection()
+    try:
+        connection.execute(
+            "INSERT INTO assistant_chats(session_id,chat_id,title,messages,updated_at) VALUES(?,?,?,?,?) "
+            "ON CONFLICT(session_id,chat_id) DO UPDATE SET title=excluded.title,messages=excluded.messages,updated_at=excluded.updated_at",
+            (session_id, chat_id, title, json.dumps(messages, ensure_ascii=False), datetime.now().isoformat(timespec="seconds"))
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def list_assistant_chats():
+    session_id = st.session_state.get("assistant_session_id")
+    if not session_id:
+        return []
+    connection = assistant_db_connection()
+    try:
+        return connection.execute(
+            "SELECT chat_id,title,updated_at FROM assistant_chats WHERE session_id=? ORDER BY updated_at DESC LIMIT 30",
+            (session_id,)
+        ).fetchall()
+    finally:
+        connection.close()
+
+
+def load_assistant_chat(chat_id):
+    session_id = st.session_state.get("assistant_session_id")
+    connection = assistant_db_connection()
+    try:
+        row = connection.execute(
+            "SELECT messages FROM assistant_chats WHERE session_id=? AND chat_id=?",
+            (session_id, chat_id)
+        ).fetchone()
+    finally:
+        connection.close()
+    if row:
+        st.session_state.assistant_chat_id = chat_id
+        st.session_state.assistant_history = json.loads(row[0])
+
 
 def get_gemini_api_key():
     """Read the Gemini key from Streamlit Secrets or environment."""
@@ -878,6 +945,18 @@ if "virtual_balance" not in st.session_state:
 if "virtual_trades" not in st.session_state:
     st.session_state.virtual_trades = []
 
+if "assistant_session_id" not in st.session_state:
+    try:
+        # URL token survives a browser refresh, allowing the same chat archive to reload.
+        saved_session_token = st.query_params.get("assistant_id")
+        if not saved_session_token:
+            saved_session_token = uuid.uuid4().hex
+            st.query_params["assistant_id"] = saved_session_token
+        st.session_state.assistant_session_id = str(saved_session_token)
+    except Exception:
+        st.session_state.assistant_session_id = uuid.uuid4().hex
+if "assistant_chat_id" not in st.session_state:
+    st.session_state.assistant_chat_id = uuid.uuid4().hex
 if "assistant_history" not in st.session_state:
     st.session_state.assistant_history = []
 
@@ -1165,8 +1244,28 @@ with st.popover("✦  OPEN AI ASSISTANT", help="Open your floating Trading Intel
     status_col1.caption("◉ Dashboard context")
     status_col2.caption("◇ Educational research")
 
-    if st.button("＋ New chat", key="floating_assistant_new_chat", use_container_width=True):
+    history_col, new_col = st.columns([3, 1])
+    saved_chats = list_assistant_chats()
+    chat_options = {f"{row[1]} · {row[2][5:16]}": row[0] for row in saved_chats}
+    if chat_options:
+        selected_chat_label = history_col.selectbox(
+            "Saved conversations", list(chat_options.keys()),
+            index=next((i for i, value in enumerate(chat_options.values()) if value == st.session_state.assistant_chat_id), 0),
+            label_visibility="collapsed", key="assistant_saved_chat_selector"
+        )
+        selected_chat_id = chat_options[selected_chat_label]
+        if selected_chat_id != st.session_state.assistant_chat_id:
+            load_assistant_chat(selected_chat_id)
+            st.rerun()
+    else:
+        history_col.caption("No saved chats yet")
+
+    if new_col.button("＋ New", key="floating_assistant_new_chat", use_container_width=True):
+        save_assistant_chat()
+        st.session_state.assistant_chat_id = uuid.uuid4().hex
         st.session_state.assistant_history = []
+        if "assistant_saved_chat_selector" in st.session_state:
+            del st.session_state["assistant_saved_chat_selector"]
         st.rerun()
 
     if not st.session_state.get("assistant_history"):
@@ -1190,6 +1289,7 @@ with st.popover("✦  OPEN AI ASSISTANT", help="Open your floating Trading Intel
             st.session_state.assistant_history.append({"role": "user", "content": floating_prompt.strip()})
             st.session_state.assistant_history.append({"role": "assistant", "content": floating_answer})
             st.session_state.assistant_history = st.session_state.assistant_history[-24:]
+        save_assistant_chat()
         st.rerun()
 
 if not results:
@@ -2052,6 +2152,31 @@ elif page == "News Intelligence":
                     f"Impact: {impact} · Event: {event}. Ye automated headline/feed-based explanation hai, "
                     "guaranteed market prediction nahi. Full article text unavailable ho to summary limited reh sakti hai."
                 )
+
+            news_ai_key = f"news_ai_answer_{selected_market}_{index}"
+            if st.button("✦  Ask AI about this news", key=f"ask_news_ai_{selected_market}_{index}", use_container_width=True):
+                news_prompt = (
+                    f"Is news ko simple Hinglish mein deeply explain karo.\n"
+                    f"Market: {selected_market}\nHeadline: {raw_headline}\n"
+                    f"Description: {raw_description or 'Not provided in feed'}\n"
+                    f"News bias: {bias}\nImpact: {impact}\nEvent: {event}\n"
+                    f"Source: {source}\nPublished: {date}\n"
+                    "Explain: actual meaning, possible impact on this market, bullish/bearish factors, "
+                    "what data/confirmation is still needed, and uncertainty. Do not invent article facts or guarantee direction."
+                )
+                with st.spinner("AI is researching this headline..."):
+                    st.session_state[news_ai_key] = ask_gemini(news_prompt, "news")
+                    if (not st.session_state.get("assistant_history") or
+                            st.session_state.assistant_history[-1].get("content") != st.session_state[news_ai_key]):
+                        st.session_state.assistant_history.append({"role": "user", "content": news_prompt})
+                        st.session_state.assistant_history.append({"role": "assistant", "content": st.session_state[news_ai_key]})
+                        st.session_state.assistant_history = st.session_state.assistant_history[-24:]
+                save_assistant_chat()
+
+            if st.session_state.get(news_ai_key):
+                with st.expander("✦ AI News Intelligence — Explanation", expanded=True):
+                    st.markdown(st.session_state[news_ai_key])
+                    st.caption("AI explanation based on the headline and feed details available in this dashboard.")
 
             with st.expander("View News Analysis Details"):
                 st.write("Classification:", classification)
