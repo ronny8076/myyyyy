@@ -6,6 +6,7 @@ import html
 import textwrap
 from datetime import datetime
 import os
+import time
 
 from agents.market_data_agent import get_market_data
 from agents.technical_agent import technical_agent
@@ -895,7 +896,6 @@ WORKSPACES = [
     "Technical Analysis",
     "Risk Monitor",
     "News Intelligence",
-    "AI Assistant",
     "Paper Trading"
 ]
 
@@ -909,7 +909,6 @@ WORKSPACE_ICONS = {
     "Technical Analysis": "⌁",
     "Risk Monitor": "◉",
     "News Intelligence": "◎",
-    "AI Assistant": "✦",
     "Paper Trading": "▣"
 }
 
@@ -923,7 +922,6 @@ WORKSPACE_DESCRIPTIONS = {
     "Technical Analysis": "Indicators, trends and technical signals",
     "Risk Monitor": "Exposure, position and risk overview",
     "News Intelligence": "Market headlines and event intelligence",
-    "AI Assistant": "Gemini-powered conversational market research",
     "Paper Trading": "Practice trades in a simulated environment"
 }
 
@@ -950,7 +948,7 @@ with st.sidebar:
 
     st.markdown(
         '<div class="sidebar-mini-grid">'
-        '<div class="sidebar-mini-card"><span>WORKSPACES</span><strong>11 MODULES</strong></div>'
+        '<div class="sidebar-mini-card"><span>WORKSPACES</span><strong>10 MODULES</strong></div>'
         '<div class="sidebar-mini-card"><span>OPERATING MODE</span><strong>PAPER / RESEARCH</strong></div>'
         '</div>',
         unsafe_allow_html=True
@@ -1039,10 +1037,8 @@ if st.session_state.refresh_error:
 if st.session_state.market_data is None:
     st.info(
         "Market data abhi load nahi hua. Sidebar se SYNCHRONIZE MARKET DATA karo. "
-        "AI Assistant bina market snapshot ke bhi open ho sakta hai."
+        "Floating AI Assistant bottom-right se bina market snapshot ke bhi open ho sakta hai."
     )
-    if page != "AI Assistant":
-        st.stop()
 
 
 # =========================================================
@@ -1075,13 +1071,130 @@ for market, raw_data in market_data.items():
     except Exception as error:
         st.warning(f"{market} analysis issue: {error}")
 
-if not results:
-    if page != "AI Assistant":
-        st.error("No usable market data available.")
-        st.stop()
-    st.caption("AI Assistant is running without a loaded market snapshot. Sync data for dashboard-aware answers.")
-
 available = list(results.keys())
+
+# =========================================================
+# GLOBAL FLOATING GEMINI ASSISTANT — PREMIUM DOCK
+# =========================================================
+
+st.markdown("""
+<style>
+/* Fixed launcher: always available at the lower-right on every workspace. */
+div[data-testid="stPopover"] {
+    position: fixed !important;
+    right: 26px !important;
+    bottom: 24px !important;
+    z-index: 999990 !important;
+}
+div[data-testid="stPopover"] > button {
+    min-height: 54px !important;
+    padding: 0 22px !important;
+    border-radius: 999px !important;
+    border: 1px solid rgba(111,231,246,.72) !important;
+    color: #f5fcff !important;
+    background: linear-gradient(115deg,#123c68 0%,#087e91 55%,#12a18d 100%) !important;
+    font-size: 13px !important;
+    font-weight: 850 !important;
+    letter-spacing: .35px !important;
+    box-shadow: 0 14px 38px rgba(0,0,0,.42), 0 0 0 5px rgba(36,190,220,.075), 0 0 28px rgba(40,190,220,.22) !important;
+    transition: transform .2s ease, filter .2s ease, box-shadow .2s ease !important;
+}
+div[data-testid="stPopover"] > button:hover {
+    transform: translateY(-3px) scale(1.025) !important;
+    filter: brightness(1.13) !important;
+    box-shadow: 0 18px 44px rgba(0,0,0,.48), 0 0 34px rgba(40,190,220,.34) !important;
+}
+/* Premium chat panel. Streamlit's popover content is kept scrollable. */
+div[data-testid="stPopoverBody"] {
+    width: min(410px, calc(100vw - 32px)) !important;
+    max-width: min(410px, calc(100vw - 32px)) !important;
+    max-height: min(690px, calc(100vh - 110px)) !important;
+    overflow-y: auto !important;
+    padding: 18px !important;
+    border: 1px solid rgba(92,205,229,.30) !important;
+    border-radius: 22px !important;
+    background: linear-gradient(155deg,rgba(13,27,47,.99),rgba(7,16,30,.99)) !important;
+    box-shadow: 0 24px 80px rgba(0,0,0,.58), inset 0 1px 0 rgba(255,255,255,.06) !important;
+    backdrop-filter: blur(22px) !important;
+}
+div[data-testid="stPopoverBody"] [data-testid="stMarkdownContainer"] p {
+    color: #c4d5e8;
+}
+div[data-testid="stPopoverBody"] [data-testid="stChatMessage"] {
+    border: 1px solid rgba(111,151,190,.16);
+    border-radius: 14px;
+    background: rgba(18,35,57,.68);
+    padding: 10px 12px;
+}
+div[data-testid="stPopoverBody"] [data-testid="stTextInput"] input {
+    min-height: 44px !important;
+    border-radius: 12px !important;
+    background: rgba(6,15,28,.92) !important;
+    border: 1px solid rgba(94,177,207,.32) !important;
+    color: #f1f8ff !important;
+}
+div[data-testid="stPopoverBody"] [data-testid="stFormSubmitButton"] button {
+    min-height: 43px !important;
+    border-radius: 12px !important;
+    color: #f4fdff !important;
+    font-weight: 800 !important;
+    background: linear-gradient(110deg,#12659a,#078c91) !important;
+    border: 1px solid rgba(106,225,236,.45) !important;
+}
+@media(max-width:640px) {
+    div[data-testid="stPopover"] { right: 12px !important; bottom: 12px !important; }
+    div[data-testid="stPopover"] > button { min-height: 48px !important; padding: 0 16px !important; }
+    div[data-testid="stPopoverBody"] { width: calc(100vw - 24px) !important; max-width: calc(100vw - 24px) !important; }
+}
+@media(prefers-reduced-motion:reduce) {
+    div[data-testid="stPopover"] > button { transition: none !important; }
+}
+</style>
+""", unsafe_allow_html=True)
+
+with st.popover("✦  OPEN AI ASSISTANT", help="Open your floating Trading Intelligence AI assistant"):
+    st.markdown("""
+    <div style="padding:2px 0 13px;border-bottom:1px solid rgba(106,177,207,.20);margin-bottom:13px">
+      <div style="font:800 9px ui-monospace,monospace;letter-spacing:2px;color:#69dce9">NEXUS INTELLIGENCE / LIVE CHAT</div>
+      <div style="font-size:21px;font-weight:850;letter-spacing:-.6px;color:#f3f8ff;margin-top:5px">Trading Intelligence AI</div>
+      <div style="font-size:11px;color:#91abc5;margin-top:4px">Gemini 3.5 Flash-Lite · Market-aware research · Hinglish</div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    status_col1, status_col2 = st.columns(2)
+    status_col1.caption("◉ Dashboard context")
+    status_col2.caption("◇ Educational research")
+
+    if st.button("＋ New chat", key="floating_assistant_new_chat", use_container_width=True):
+        st.session_state.assistant_history = []
+        st.rerun()
+
+    if not st.session_state.get("assistant_history"):
+        st.markdown("**Welcome! Main kis cheez mein help karun?**")
+        st.caption("Try: EUR/USD news impact · XAU/USD analysis · SMC liquidity sweep · Risk calculation")
+    else:
+        render_assistant_messages(limit=8)
+
+    with st.form("floating_assistant_form", clear_on_submit=True):
+        floating_prompt = st.text_input(
+            "Message",
+            placeholder="Market, news, SMC ya risk ke baare mein poochho...",
+            label_visibility="collapsed"
+        )
+        floating_send = st.form_submit_button("➤  Send message", use_container_width=True)
+
+    if floating_send and floating_prompt.strip():
+        with st.spinner("AI dashboard context analyze kar raha hai..."):
+            floating_answer = ask_gemini(floating_prompt.strip(), "floating")
+        if not st.session_state.get("assistant_history") or st.session_state.assistant_history[-1].get("content") != floating_answer:
+            st.session_state.assistant_history.append({"role": "user", "content": floating_prompt.strip()})
+            st.session_state.assistant_history.append({"role": "assistant", "content": floating_answer})
+            st.session_state.assistant_history = st.session_state.assistant_history[-24:]
+        st.rerun()
+
+if not results:
+    st.error("No usable market data available yet. Sidebar se market data synchronize karo.")
+    st.stop()
 
 
 # =========================================================
@@ -1973,48 +2086,6 @@ elif page == "News Intelligence":
 
 
 # =========================================================
-# GEMINI AI ASSISTANT WORKSPACE
-# =========================================================
-
-elif page == "AI Assistant":
-    st.markdown("""
-    <div class="terminal-header">
-      <div class="section-label">GEMINI INTELLIGENCE ENGINE</div>
-      <h1>TRADING AI ASSISTANT</h1>
-      <div class="terminal-subtitle">Market-aware chat • Hinglish explanations • News, SMC & risk research</div>
-    </div>
-    """, unsafe_allow_html=True)
-
-    st.caption("Assistant tumhare dashboard ke currently loaded market/news analysis ko context ke roop mein use karta hai.")
-    c1, c2, c3 = st.columns(3)
-    c1.metric("AI ENGINE", "GEMINI 2.5 FLASH")
-    c2.metric("CONTEXT", "DASHBOARD DATA")
-    c3.metric("MODE", "RESEARCH ONLY")
-
-    if st.button("＋ New conversation", key="assistant_new_chat"):
-        st.session_state.assistant_history = []
-        st.rerun()
-
-    if "assistant_history" not in st.session_state:
-        st.session_state.assistant_history = []
-
-    if not st.session_state.assistant_history:
-        st.info("Example: 'Aaj EUR/USD par dashboard news ka kya impact ho sakta hai?' ya 'SMC mein liquidity sweep simple Hinglish mein samjhao.'")
-    render_assistant_messages()
-
-    user_prompt = st.chat_input("Ask about EUR/USD, XAU/USD, GBP/JPY, news, SMC or risk...")
-    if user_prompt:
-        with st.spinner("Gemini dashboard context analyze kar raha hai..."):
-            answer = ask_gemini(user_prompt, "full")
-        # If configuration/network fails, still show the returned diagnostic.
-        if not st.session_state.get("assistant_history") or st.session_state.assistant_history[-1].get("content") != answer:
-            st.session_state.assistant_history.append({"role": "user", "content": user_prompt})
-            st.session_state.assistant_history.append({"role": "assistant", "content": answer})
-            st.session_state.assistant_history = st.session_state.assistant_history[-24:]
-        st.rerun()
-
-
-# =========================================================
 # PAPER TRADING - VIRTUAL SIMULATION ONLY
 # =========================================================
 
@@ -2119,38 +2190,3 @@ st.markdown("""
     No Live Broker Execution &nbsp; • &nbsp; Data and analysis are informational
 </div>
 """, unsafe_allow_html=True)
-
-
-
-# =========================================================
-# GLOBAL FLOATING GEMINI ASSISTANT
-# Available from every workspace (in addition to the sidebar page).
-# =========================================================
-
-st.markdown("""
-<style>
-/* Keep the assistant launcher docked at the lower-right corner. */
-div[data-testid="stPopover"]{position:fixed!important;right:24px!important;bottom:22px!important;z-index:99999!important;}
-div[data-testid="stPopover"] > button{border:1px solid rgba(86,215,232,.75)!important;border-radius:999px!important;background:linear-gradient(120deg,#11628f,#087f83)!important;color:white!important;font-weight:800!important;box-shadow:0 10px 34px rgba(0,0,0,.42),0 0 22px rgba(56,189,248,.22)!important;padding:0 18px!important;min-height:48px!important;}
-</style>
-""", unsafe_allow_html=True)
-
-with st.popover("✦ AI Assistant", help="Open Gemini Trading Assistant"):
-    st.markdown("### ◈ Trading Intelligence AI")
-    st.caption("Gemini 2.5 Flash · Dashboard-aware research")
-    render_assistant_messages(limit=6)
-    with st.form("floating_assistant_form", clear_on_submit=True):
-        floating_prompt = st.text_input(
-            "Message",
-            placeholder="Ask about market, news, SMC...",
-            label_visibility="collapsed"
-        )
-        floating_send = st.form_submit_button("Send to Gemini", use_container_width=True)
-    if floating_send and floating_prompt.strip():
-        with st.spinner("Analyzing..."):
-            floating_answer = ask_gemini(floating_prompt.strip(), "floating")
-        if not st.session_state.get("assistant_history") or st.session_state.assistant_history[-1].get("content") != floating_answer:
-            st.session_state.assistant_history.append({"role": "user", "content": floating_prompt.strip()})
-            st.session_state.assistant_history.append({"role": "assistant", "content": floating_answer})
-            st.session_state.assistant_history = st.session_state.assistant_history[-24:]
-        st.rerun()
