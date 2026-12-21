@@ -216,7 +216,12 @@ html,body,[class*="css"]{font-family:'Manrope',sans-serif;}
 [data-testid="stHeader"]{background:rgba(7,11,20,.72);backdrop-filter:blur(14px);}
 [data-testid="stSidebar"]{background:linear-gradient(180deg,#0c1422 0%,#09111d 100%);border-right:1px solid #1b2a40;}
 [data-testid="stSidebar"]>div:first-child{padding-top:1.25rem;}
-.block-container{max-width:1800px;padding:1.5rem 2.2rem 2.5rem;}
+.block-container{max-width:1800px!important;width:100%;padding:1.35rem clamp(1rem,2.2vw,2.2rem) 3rem!important;margin-left:auto!important;margin-right:auto!important;box-sizing:border-box!important;}
+/* Stable vertical rhythm: avoid spacing jumps after Streamlit reruns. */
+.block-container > div{gap:1rem!important;}
+[data-testid="stMainBlockContainer"]{padding-top:0!important;}
+@media(max-width:900px){.block-container{padding:1rem .85rem 2.5rem!important;}}
+@media(max-width:640px){.block-container{padding:.8rem .65rem 2rem!important;}}
 h1,h2,h3,h4{color:#f3f7ff!important;letter-spacing:-.7px;font-weight:800!important;}
 p,label,span{color:#aab9ce;}
 [data-testid="stMetric"]{background:linear-gradient(145deg,rgba(19,34,55,.96),rgba(12,22,37,.96));border:1px solid #243650;padding:17px 18px;border-radius:15px;box-shadow:0 10px 28px rgba(0,0,0,.14);transition:transform .18s ease,border-color .18s ease;}
@@ -249,7 +254,7 @@ hr{border-color:#22334b!important;}
 [data-testid="stAlert"]{border-radius:12px;}
 /* PREMIUM MOTION LAYER */
 .stApp:before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;opacity:.17;background-image:linear-gradient(rgba(74,139,190,.12) 1px,transparent 1px),linear-gradient(90deg,rgba(74,139,190,.12) 1px,transparent 1px);background-size:54px 54px;mask-image:linear-gradient(to bottom,black,transparent 78%);}
-.block-container{position:relative;z-index:1;animation:pageEnter .65s cubic-bezier(.2,.75,.25,1) both;}
+.block-container{position:relative;z-index:auto;transform:none!important;animation:none!important;}
 @keyframes pageEnter{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
 @keyframes glowPulse{0%,100%{box-shadow:0 0 0 rgba(86,215,232,0)}50%{box-shadow:0 0 24px rgba(86,215,232,.13)}}
 @keyframes shimmer{0%{background-position:-500px 0}100%{background-position:500px 0}}
@@ -278,7 +283,7 @@ div[data-testid="stTabs"] button:hover{background:rgba(86,215,232,.07);color:#df
 @keyframes borderFlow{0%{background-position:0% 50%}100%{background-position:200% 50%}}
 @keyframes glowBreath{0%,100%{box-shadow:0 0 0 rgba(56,189,248,0)}50%{box-shadow:0 0 26px rgba(56,189,248,.13)}}
 @keyframes tickerScroll{0%{transform:translateX(0)}100%{transform:translateX(-22%)}}
-.block-container{animation:nexusEnter .58s cubic-bezier(.2,.75,.25,1) both}
+.block-container{animation:none!important;transform:none!important;filter:none!important;}
 .terminal-header{border:1px solid transparent;background:linear-gradient(120deg,rgba(12,29,53,.98),rgba(8,35,49,.96),rgba(24,23,57,.95)) padding-box,linear-gradient(100deg,rgba(86,215,232,.65),rgba(87,149,255,.22),rgba(54,211,153,.5),rgba(86,215,232,.65)) border-box;background-size:auto,220% 100%;animation:borderFlow 13s linear infinite,glowBreath 7s ease-in-out infinite;box-shadow:0 24px 65px rgba(0,0,0,.32),inset 0 1px 0 rgba(255,255,255,.07)}
 [data-testid="stMetric"]{backdrop-filter:blur(14px);background:linear-gradient(145deg,rgba(19,39,64,.91),rgba(9,20,36,.94));border-color:rgba(88,145,190,.33);box-shadow:0 13px 34px rgba(0,0,0,.20),inset 0 1px 0 rgba(255,255,255,.04)}
 [data-testid="stMetric"]:hover{transform:translateY(-5px) scale(1.012);border-color:rgba(86,215,232,.72);box-shadow:0 20px 44px rgba(0,0,0,.28),0 0 26px rgba(56,189,248,.12)}
@@ -291,7 +296,7 @@ div[data-testid="stTabs"] button:hover{background:rgba(86,215,232,.07);color:#df
 .hero-chip{box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 0 16px rgba(86,215,232,.06);transition:all .2s ease}.hero-chip:hover{border-color:rgba(86,215,232,.65);background:rgba(86,215,232,.14)}
 [data-testid="stExpander"]{transition:all .2s ease}[data-testid="stExpander"]:hover{border-color:rgba(86,215,232,.42);box-shadow:0 10px 28px rgba(0,0,0,.16)}
 [data-testid="stDataFrame"]{border:1px solid rgba(74,139,190,.28);border-radius:13px;overflow:hidden}
-@media(prefers-reduced-motion:reduce){.block-container,.terminal-header{animation:none!important}*,*:before,*:after{transition:none!important}}
+@media(prefers-reduced-motion:reduce){.terminal-header{animation:none!important}*,*:before,*:after{transition:none!important}}
 
 
 /* =====================================================
@@ -1158,27 +1163,41 @@ available = list(results.keys())
 
 st.markdown("""
 <style>
-/* Fixed launcher: always available at the lower-right on every workspace. */
-div[data-testid="stPopover"] {
+/* Keyed dock is fixed to the viewport, not the scrolling page flow. */
+.st-key-floating_assistant_dock {
     position: fixed !important;
-    right: 26px !important;
+    right: 24px !important;
     bottom: 24px !important;
-    z-index: 999990 !important;
+    width: max-content !important;
+    max-width: calc(100vw - 32px) !important;
+    z-index: 2147483000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    pointer-events: auto !important;
 }
-div[data-testid="stPopover"] > button {
+.st-key-floating_assistant_dock [data-testid="stVerticalBlock"] {
+    gap: 0 !important;
+}
+.st-key-floating_assistant_dock div[data-testid="stPopover"] {
+    position: relative !important;
+    width: auto !important;
+    margin: 0 !important;
+}
+.st-key-floating_assistant_dock div[data-testid="stPopover"] > button {
     min-height: 54px !important;
     padding: 0 22px !important;
     border-radius: 999px !important;
     border: 1px solid rgba(111,231,246,.72) !important;
     color: #f5fcff !important;
     background: linear-gradient(115deg,#123c68 0%,#087e91 55%,#12a18d 100%) !important;
-    font-size: 13px !important;
+    font-size: 12px !important;
+    white-space: nowrap !important;
     font-weight: 850 !important;
     letter-spacing: .35px !important;
     box-shadow: 0 14px 38px rgba(0,0,0,.42), 0 0 0 5px rgba(36,190,220,.075), 0 0 28px rgba(40,190,220,.22) !important;
     transition: transform .2s ease, filter .2s ease, box-shadow .2s ease !important;
 }
-div[data-testid="stPopover"] > button:hover {
+.st-key-floating_assistant_dock div[data-testid="stPopover"] > button:hover {
     transform: translateY(-3px) scale(1.025) !important;
     filter: brightness(1.13) !important;
     box-shadow: 0 18px 44px rgba(0,0,0,.48), 0 0 34px rgba(40,190,220,.34) !important;
@@ -1221,77 +1240,77 @@ div[data-testid="stPopoverBody"] [data-testid="stFormSubmitButton"] button {
     border: 1px solid rgba(106,225,236,.45) !important;
 }
 @media(max-width:640px) {
-    div[data-testid="stPopover"] { right: 12px !important; bottom: 12px !important; }
-    div[data-testid="stPopover"] > button { min-height: 48px !important; padding: 0 16px !important; }
-    div[data-testid="stPopoverBody"] { width: calc(100vw - 24px) !important; max-width: calc(100vw - 24px) !important; }
+    .st-key-floating_assistant_dock { right: 12px !important; bottom: 12px !important; max-width: calc(100vw - 24px) !important; }
+    .st-key-floating_assistant_dock div[data-testid="stPopover"] > button { min-height: 48px !important; padding: 0 16px !important; }
+    div[data-testid="stPopoverBody"] { width: min(390px,calc(100vw - 24px)) !important; max-width: calc(100vw - 24px) !important; }
 }
 @media(prefers-reduced-motion:reduce) {
-    div[data-testid="stPopover"] > button { transition: none !important; }
+    .st-key-floating_assistant_dock div[data-testid="stPopover"] > button { transition: none !important; }
 }
 </style>
 """, unsafe_allow_html=True)
 
-with st.popover("✦  OPEN AI ASSISTANT", help="Open your floating Trading Intelligence AI assistant"):
-    st.markdown("""
-    <div style="padding:2px 0 13px;border-bottom:1px solid rgba(106,177,207,.20);margin-bottom:13px">
-      <div style="font:800 9px ui-monospace,monospace;letter-spacing:2px;color:#69dce9">NEXUS INTELLIGENCE / LIVE CHAT</div>
-      <div style="font-size:21px;font-weight:850;letter-spacing:-.6px;color:#f3f8ff;margin-top:5px">Trading Intelligence AI</div>
-      <div style="font-size:11px;color:#91abc5;margin-top:4px">Gemini 3.5 Flash-Lite · Market-aware research · Hinglish</div>
-    </div>
-    """, unsafe_allow_html=True)
+with st.container(key="floating_assistant_dock"):
+    with st.popover("✦  OPEN AI ASSISTANT", help="Open your floating Trading Intelligence AI assistant"):
+        st.markdown("""
+        <div style="padding:2px 0 13px;border-bottom:1px solid rgba(106,177,207,.20);margin-bottom:13px">
+          <div style="font:800 9px ui-monospace,monospace;letter-spacing:2px;color:#69dce9">NEXUS INTELLIGENCE / LIVE CHAT</div>
+          <div style="font-size:21px;font-weight:850;letter-spacing:-.6px;color:#f3f8ff;margin-top:5px">Trading Intelligence AI</div>
+          <div style="font-size:11px;color:#91abc5;margin-top:4px">Gemini 3.5 Flash-Lite · Market-aware research · Hinglish</div>
+        </div>
+        """, unsafe_allow_html=True)
 
-    status_col1, status_col2 = st.columns(2)
-    status_col1.caption("◉ Dashboard context")
-    status_col2.caption("◇ Educational research")
+        status_col1, status_col2 = st.columns(2)
+        status_col1.caption("◉ Dashboard context")
+        status_col2.caption("◇ Educational research")
 
-    history_col, new_col = st.columns([3, 1])
-    saved_chats = list_assistant_chats()
-    chat_options = {f"{row[1]} · {row[2][5:16]}": row[0] for row in saved_chats}
-    if chat_options:
-        selected_chat_label = history_col.selectbox(
-            "Saved conversations", list(chat_options.keys()),
-            index=next((i for i, value in enumerate(chat_options.values()) if value == st.session_state.assistant_chat_id), 0),
-            label_visibility="collapsed", key="assistant_saved_chat_selector"
-        )
-        selected_chat_id = chat_options[selected_chat_label]
-        if selected_chat_id != st.session_state.assistant_chat_id:
-            load_assistant_chat(selected_chat_id)
+        history_col, new_col = st.columns([3, 1])
+        saved_chats = list_assistant_chats()
+        chat_options = {f"{row[1]} · {row[2][5:16]}": row[0] for row in saved_chats}
+        if chat_options:
+            selected_chat_label = history_col.selectbox(
+                "Saved conversations", list(chat_options.keys()),
+                index=next((i for i, value in enumerate(chat_options.values()) if value == st.session_state.assistant_chat_id), 0),
+                label_visibility="collapsed", key="assistant_saved_chat_selector"
+            )
+            selected_chat_id = chat_options[selected_chat_label]
+            if selected_chat_id != st.session_state.assistant_chat_id:
+                load_assistant_chat(selected_chat_id)
+                st.rerun()
+        else:
+            history_col.caption("No saved chats yet")
+
+        if new_col.button("＋ New", key="floating_assistant_new_chat", use_container_width=True):
+            save_assistant_chat()
+            st.session_state.assistant_chat_id = uuid.uuid4().hex
+            st.session_state.assistant_history = []
+            if "assistant_saved_chat_selector" in st.session_state:
+                del st.session_state["assistant_saved_chat_selector"]
             st.rerun()
-    else:
-        history_col.caption("No saved chats yet")
 
-    if new_col.button("＋ New", key="floating_assistant_new_chat", use_container_width=True):
-        save_assistant_chat()
-        st.session_state.assistant_chat_id = uuid.uuid4().hex
-        st.session_state.assistant_history = []
-        if "assistant_saved_chat_selector" in st.session_state:
-            del st.session_state["assistant_saved_chat_selector"]
-        st.rerun()
+        if not st.session_state.get("assistant_history"):
+            st.markdown("**Welcome! Main kis cheez mein help karun?**")
+            st.caption("Try: EUR/USD news impact · XAU/USD analysis · SMC liquidity sweep · Risk calculation")
+        else:
+            render_assistant_messages(limit=8)
 
-    if not st.session_state.get("assistant_history"):
-        st.markdown("**Welcome! Main kis cheez mein help karun?**")
-        st.caption("Try: EUR/USD news impact · XAU/USD analysis · SMC liquidity sweep · Risk calculation")
-    else:
-        render_assistant_messages(limit=8)
+        with st.form("floating_assistant_form", clear_on_submit=True):
+            floating_prompt = st.text_input(
+                "Message",
+                placeholder="Market, news, SMC ya risk ke baare mein poochho...",
+                label_visibility="collapsed"
+            )
+            floating_send = st.form_submit_button("➤  Send message", use_container_width=True)
 
-    with st.form("floating_assistant_form", clear_on_submit=True):
-        floating_prompt = st.text_input(
-            "Message",
-            placeholder="Market, news, SMC ya risk ke baare mein poochho...",
-            label_visibility="collapsed"
-        )
-        floating_send = st.form_submit_button("➤  Send message", use_container_width=True)
-
-    if floating_send and floating_prompt.strip():
-        with st.spinner("AI dashboard context analyze kar raha hai..."):
-            floating_answer = ask_gemini(floating_prompt.strip(), "floating")
-        if not st.session_state.get("assistant_history") or st.session_state.assistant_history[-1].get("content") != floating_answer:
-            st.session_state.assistant_history.append({"role": "user", "content": floating_prompt.strip()})
-            st.session_state.assistant_history.append({"role": "assistant", "content": floating_answer})
-            st.session_state.assistant_history = st.session_state.assistant_history[-24:]
-        save_assistant_chat()
-        st.rerun()
-
+        if floating_send and floating_prompt.strip():
+            with st.spinner("AI dashboard context analyze kar raha hai..."):
+                floating_answer = ask_gemini(floating_prompt.strip(), "floating")
+            if not st.session_state.get("assistant_history") or st.session_state.assistant_history[-1].get("content") != floating_answer:
+                st.session_state.assistant_history.append({"role": "user", "content": floating_prompt.strip()})
+                st.session_state.assistant_history.append({"role": "assistant", "content": floating_answer})
+                st.session_state.assistant_history = st.session_state.assistant_history[-24:]
+            save_assistant_chat()
+            st.rerun()
 if not results:
     st.error("No usable market data available yet. Sidebar se market data synchronize karo.")
     st.stop()
