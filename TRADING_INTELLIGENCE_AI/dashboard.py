@@ -15,6 +15,10 @@ import time
 import sqlite3
 import json
 import uuid
+import re
+import asyncio
+import tempfile
+from pathlib import Path
 
 from agents.market_data_agent import get_market_data
 from agents.technical_agent import technical_agent
@@ -180,8 +184,44 @@ This is educational research, not personalized financial advice. Never request A
             )
         )
         answer = (getattr(response, "text", None) or "Gemini ne empty response diya.").strip()
+
+        # Create a short, useful spoken briefing instead of reading the full answer aloud.
+        # Keep the full written answer unchanged in chat history.
+        speech_summary = ""
+        try:
+            speech_response = client.models.generate_content(
+                model="gemini-3.5-flash-lite",
+                contents=(
+                    "Convert the assistant's answer below into a concise spoken briefing in simple Hinglish. "
+                    "Do NOT read or paraphrase every paragraph. Keep only the 2-4 most important points, "
+                    "normally 35-65 words and no more than 75 words. Start with the main takeaway. "
+                    "For market/news analysis include only the key event or signal, its likely implication, "
+                    "and the main uncertainty/risk if relevant. Mention numbers only when important. "
+                    "Remove greetings, headings, markdown, repeated context and filler. "
+                    "Never turn uncertainty into a guaranteed prediction or a direct trade instruction. "
+                    "If the answer is an error/configuration message, explain only the essential next step.\n\n"
+                    "ANSWER:\n" + answer[:9000]
+                ),
+                config=types.GenerateContentConfig(
+                    temperature=0.2,
+                    max_output_tokens=180
+                )
+            )
+            speech_summary = (getattr(speech_response, "text", None) or "").strip()
+        except Exception:
+            speech_summary = ""
+
+        if not speech_summary:
+            # Safe fallback: first few meaningful sentences, capped for short playback.
+            plain = re.sub(r"[`*_>#]", "", answer)
+            sentences = re.split(r"(?<=[.!?।])\s+", plain)
+            speech_summary = " ".join(x.strip() for x in sentences if x.strip())[:650]
+
         st.session_state.assistant_history.append({"role": "user", "content": user_prompt})
-        st.session_state.assistant_history.append({"role": "assistant", "content": answer})
+        st.session_state.assistant_history.append({
+            "role": "assistant", "content": answer,
+            "speech_summary": speech_summary
+        })
         st.session_state.assistant_history = st.session_state.assistant_history[-24:]
         return answer
     except ImportError:
@@ -190,59 +230,130 @@ This is educational research, not personalized financial advice. Never request A
         return f"Gemini connection error: {error}"
 
 
-def render_speech_control(text, key="assistant_speech"):
-    """Render a browser-native speak/stop control; no extra package or API key needed."""
-    safe_text = json.dumps(str(text), ensure_ascii=False).replace("</", "<\\/")
-    voice_style = json.dumps(st.session_state.get("assistant_voice_style", "Auto"))
-    component_html = f"""
-    <div style="display:flex;gap:8px;align-items:center;font-family:Arial,sans-serif">
-      <button id="speakBtn" style="border:1px solid #28627a;background:#10283a;color:#b9f5ff;border-radius:9px;padding:7px 12px;font-weight:700;cursor:pointer">🔊 सुनें</button>
-      <button id="stopBtn" style="border:1px solid #39465a;background:#111a29;color:#d5e2f3;border-radius:9px;padding:7px 12px;cursor:pointer">■ Stop</button>
-      <span id="voiceStatus" style="font-size:11px;color:#8ca6bd">Browser voice · Hindi/Hinglish</span>
-    </div>
-    <script>
-      const speechText = {safe_text};
-      const voiceStyle = {voice_style};
-      const speakBtn = document.getElementById('speakBtn');
-      const stopBtn = document.getElementById('stopBtn');
-      const status = document.getElementById('voiceStatus');
-      function speakAnswer() {{
-        if (!('speechSynthesis' in window)) {{
-          status.textContent = 'Is browser mein voice support nahi hai'; return;
-        }}
-        window.speechSynthesis.cancel();
-        const utterance = new SpeechSynthesisUtterance(speechText);
-        const voices = window.speechSynthesis.getVoices();
-        const hindiVoices = voices.filter(v => /^hi(-|_)/i.test(v.lang));
-        const pool = hindiVoices.length ? hindiVoices : voices.filter(v => /en-IN/i.test(v.lang));
-        let chosen = null;
-        if (voiceStyle === 'Female') {{
-          chosen = pool.find(v => /female|woman|heera|kalpana|priya/i.test(v.name));
-        }} else if (voiceStyle === 'Male') {{
-          chosen = pool.find(v => /male|man|ravi|hemant/i.test(v.name));
-        }}
-        utterance.lang = chosen ? chosen.lang : (pool[0] ? pool[0].lang : 'hi-IN');
-        if (chosen || pool[0]) utterance.voice = chosen || pool[0];
-        utterance.rate = 0.96;
-        utterance.pitch = voiceStyle === 'Female' ? 1.08 : 0.96;
-        utterance.onstart = () => status.textContent = ' बोल रहा है…';
-        utterance.onend = () => status.textContent = 'Playback complete';
-        utterance.onerror = () => status.textContent = 'Voice unavailable — browser voice settings check karein';
-        window.speechSynthesis.speak(utterance);
-      }}
-      speakBtn.addEventListener('click', speakAnswer);
-      stopBtn.addEventListener('click', () => {{ window.speechSynthesis.cancel(); status.textContent = 'Stopped'; }});
-    </script>
-    """
-    components.html(component_html, height=48, scrolling=False)
+def make_fallback_speech_brief(answer, max_words=65):
+    """Extract a short spoken takeaway when Gemini summary is unavailable."""
+    plain = re.sub(r"[`*_>#]", "", str(answer))
+    plain = re.sub(r"\s+", " ", plain).strip()
+    sentences = re.split(r"(?<=[.!?।])\s+", plain)
+    selected = " ".join(x.strip() for x in sentences if x.strip())
+    words = selected.split()
+    return " ".join(words[:max_words])
 
+
+def generate_neural_audio(text, voice_style="Auto"):
+    """Generate natural neural Hindi/Hinglish speech using Microsoft Edge TTS."""
+    try:
+        import edge_tts
+    except ImportError:
+        return None, "Natural voice package missing. requirements.txt mein edge-tts add karo."
+
+    voice_map = {
+        "Female": "hi-IN-SwaraNeural",
+        "Male": "hi-IN-MadhurNeural",
+        "Auto": "hi-IN-SwaraNeural"
+    }
+    voice = voice_map.get(voice_style, voice_map["Auto"])
+    clean_text = re.sub(r"[*_`#]+", "", str(text)).strip()
+    clean_text = re.sub(r"\s+", " ", clean_text)
+    if not clean_text:
+        return None, "Speak karne ke liye text nahi mila."
+
+    async def _create(path):
+        communicate = edge_tts.Communicate(
+            clean_text[:3500], voice=voice, rate="-5%", pitch="+0Hz", volume="+0%"
+        )
+        await communicate.save(path)
+
+    temp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tmp:
+            temp_path = tmp.name
+        try:
+            asyncio.run(_create(temp_path))
+        except RuntimeError:
+            # Streamlit environments may already have an event loop.
+            loop = asyncio.new_event_loop()
+            try:
+                loop.run_until_complete(_create(temp_path))
+            finally:
+                loop.close()
+        audio = Path(temp_path).read_bytes()
+        return audio, None
+    except Exception as exc:
+        return None, f"Neural voice generate nahi ho payi: {exc}"
+    finally:
+        if temp_path and os.path.exists(temp_path):
+            try:
+                os.remove(temp_path)
+            except OSError:
+                pass
+
+
+def render_voice_player(text, key="voice_player", label="▶ सुनें"):
+    """Generate audio only after click and cache it in session state for reruns."""
+    audio_key = f"{key}_audio"
+    error_key = f"{key}_error"
+    voice_style = st.session_state.get("assistant_voice_style", "Auto")
+    if st.button(label, key=f"{key}_button", use_container_width=False):
+        with st.spinner("Natural AI voice prepare ho rahi hai..."):
+            audio, error = generate_neural_audio(text, voice_style)
+        if audio:
+            st.session_state[audio_key] = audio
+            st.session_state.pop(error_key, None)
+        else:
+            st.session_state[error_key] = error or "Audio unavailable"
+    if st.session_state.get(audio_key):
+        st.audio(st.session_state[audio_key], format="audio/mp3")
+    if st.session_state.get(error_key):
+        st.caption(st.session_state[error_key])
+
+
+def summarize_news_brief(market, headline, description, bias, impact, event, source, published, reasons):
+    """Create a short, fact-grounded Hinglish news briefing with Gemini."""
+    api_key = get_gemini_api_key()
+    if not api_key:
+        return (
+            f"{headline}. {description or 'Feed mein sirf headline available hai.'} "
+            f"News tag {bias.lower()} hai aur impact {impact.lower()} mark hua hai. "
+            "Ye headline-based signal hai, confirmed price direction nahi."
+        )
+    try:
+        from google import genai
+        from google.genai import types
+        client = genai.Client(api_key=api_key)
+        prompt = f"""Is market news ka short voice briefing simple conversational Hinglish mein banao.
+Market: {market}
+Headline: {headline}
+Available description: {description or 'Not provided'}
+Feed bias tag: {bias}
+Impact tag: {impact}
+Event: {event}
+Source/date: {source} / {published}
+Agent reasons: {reasons}
+Rules: 35-60 words, natural spoken language, only 2-3 important points. Start with what happened, then explain why it may matter for this market, then mention uncertainty/what to watch. If only headline is available, clearly say detail limited hai. Do not invent missing facts, do not claim article was fully read, do not give guaranteed direction or trade instruction. No headings, markdown, greetings or filler."""
+        response = client.models.generate_content(
+            model="gemini-3.5-flash-lite", contents=prompt,
+            config=types.GenerateContentConfig(temperature=0.2, max_output_tokens=130)
+        )
+        return (getattr(response, "text", None) or "").strip() or (
+            f"{headline}. {description or 'Detailed article text available nahi hai.'} "
+            f"Feed bias {bias}; impact {impact}. Market reaction confirm nahi hai."
+        )
+    except Exception:
+        return (
+            f"{headline}. {description or 'Feed mein sirf headline available hai.'} "
+            f"Feed bias {bias}; impact {impact}. Isse price direction confirm nahi hoti."
+        )
 
 def render_assistant_messages(limit=12):
-    for index, message in enumerate(st.session_state.get("assistant_history", [])[-limit:]):
+    history = st.session_state.get("assistant_history", [])[-limit:]
+    for index, message in enumerate(history):
         with st.chat_message(message["role"]):
             st.markdown(message["content"])
             if message["role"] == "assistant":
-                render_speech_control(message["content"], key=f"assistant_speech_{index}")
+                spoken_brief = message.get("speech_summary") or make_fallback_speech_brief(message["content"])
+                st.caption("Voice mein full reply nahi, sirf main takeaway aur zaroori points sunaye jayenge.")
+                render_voice_player(spoken_brief, key=f"assistant_speech_{index}", label="🔊 Short AI briefing suno")
 
 
 # =========================================================
@@ -1357,7 +1468,7 @@ with st.container(key="floating_assistant_dock"):
             ["Auto", "Female", "Male"],
             index=0,
             key="assistant_voice_style",
-            help="Voice browser/device mein available Hindi voices par depend karegi."
+            help="Microsoft Neural TTS: natural Hindi/Hinglish female Swara ya male Madhur voice."
         )
 
         history_col, new_col = st.columns([3, 1])
@@ -1401,9 +1512,14 @@ with st.container(key="floating_assistant_dock"):
         if floating_send and floating_prompt.strip():
             with st.spinner("AI dashboard context analyze kar raha hai..."):
                 floating_answer = ask_gemini(floating_prompt.strip(), "floating")
-            if not st.session_state.get("assistant_history") or st.session_state.assistant_history[-1].get("content") != floating_answer:
+            if st.session_state.get("assistant_history") and st.session_state.assistant_history[-1].get("content") == floating_answer:
+                st.session_state.assistant_history[-1]["speech_summary"] = make_fallback_speech_brief(floating_answer, 65)
+            else:
                 st.session_state.assistant_history.append({"role": "user", "content": floating_prompt.strip()})
-                st.session_state.assistant_history.append({"role": "assistant", "content": floating_answer})
+                st.session_state.assistant_history.append({
+                    "role": "assistant", "content": floating_answer,
+                    "speech_summary": make_fallback_speech_brief(floating_answer, 65)
+                })
                 st.session_state.assistant_history = st.session_state.assistant_history[-24:]
             save_assistant_chat()
             st.rerun()
@@ -2268,6 +2384,24 @@ elif page == "News Intelligence":
                     "guaranteed market prediction nahi. Full article text unavailable ho to summary limited reh sakti hai."
                 )
 
+            # One-click concise AI briefing for this individual news item.
+            news_brief_key = f"news_voice_brief_{selected_market}_{index}"
+            if st.button("✦  AI se important points summarize + voice", key=f"news_brief_btn_{selected_market}_{index}", use_container_width=True):
+                with st.spinner("Headline, available details aur market impact summarize ho raha hai..."):
+                    st.session_state[news_brief_key] = summarize_news_brief(
+                        selected_market, raw_headline, raw_description, bias, impact,
+                        event, source, date, raw_reasons[:5]
+                    )
+            if st.session_state.get(news_brief_key):
+                with st.expander("🎧 AI News Briefing — 3 important points", expanded=True):
+                    st.write(st.session_state[news_brief_key])
+                    render_voice_player(
+                        st.session_state[news_brief_key],
+                        key=f"news_voice_{selected_market}_{index}",
+                        label="🔊 Natural voice mein news suno"
+                    )
+                    st.caption("Briefing sirf feed mein available headline/details par based hai; full article unavailable ho sakta hai.")
+
             news_ai_key = f"news_ai_answer_{selected_market}_{index}"
             if st.button("✦  Ask AI about this news", key=f"ask_news_ai_{selected_market}_{index}", use_container_width=True):
                 news_prompt = (
@@ -2284,14 +2418,22 @@ elif page == "News Intelligence":
                     if (not st.session_state.get("assistant_history") or
                             st.session_state.assistant_history[-1].get("content") != st.session_state[news_ai_key]):
                         st.session_state.assistant_history.append({"role": "user", "content": news_prompt})
-                        st.session_state.assistant_history.append({"role": "assistant", "content": st.session_state[news_ai_key]})
+                        st.session_state.assistant_history.append({
+                            "role": "assistant", "content": st.session_state[news_ai_key],
+                            "speech_summary": make_fallback_speech_brief(st.session_state[news_ai_key], 65)
+                        })
                         st.session_state.assistant_history = st.session_state.assistant_history[-24:]
                 save_assistant_chat()
 
             if st.session_state.get(news_ai_key):
                 with st.expander("✦ AI News Intelligence — Explanation", expanded=True):
                     st.markdown(st.session_state[news_ai_key])
-                    st.caption("AI explanation based on the headline and feed details available in this dashboard.")
+                    st.caption("Full explanation text ke roop mein; voice control sirf short key-points padhega.")
+                    render_voice_player(
+                        make_fallback_speech_brief(st.session_state[news_ai_key], 65),
+                        key=f"news_ai_voice_{selected_market}_{index}",
+                        label="🔊 AI explanation ka short summary suno"
+                    )
 
             with st.expander("View News Analysis Details"):
                 st.write("Classification:", classification)
