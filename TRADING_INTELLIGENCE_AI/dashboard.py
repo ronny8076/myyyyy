@@ -190,10 +190,59 @@ This is educational research, not personalized financial advice. Never request A
         return f"Gemini connection error: {error}"
 
 
+def render_speech_control(text, key="assistant_speech"):
+    """Render a browser-native speak/stop control; no extra package or API key needed."""
+    safe_text = json.dumps(str(text), ensure_ascii=False).replace("</", "<\\/")
+    voice_style = json.dumps(st.session_state.get("assistant_voice_style", "Auto"))
+    component_html = f"""
+    <div style="display:flex;gap:8px;align-items:center;font-family:Arial,sans-serif">
+      <button id="speakBtn" style="border:1px solid #28627a;background:#10283a;color:#b9f5ff;border-radius:9px;padding:7px 12px;font-weight:700;cursor:pointer">🔊 सुनें</button>
+      <button id="stopBtn" style="border:1px solid #39465a;background:#111a29;color:#d5e2f3;border-radius:9px;padding:7px 12px;cursor:pointer">■ Stop</button>
+      <span id="voiceStatus" style="font-size:11px;color:#8ca6bd">Browser voice · Hindi/Hinglish</span>
+    </div>
+    <script>
+      const speechText = {safe_text};
+      const voiceStyle = {voice_style};
+      const speakBtn = document.getElementById('speakBtn');
+      const stopBtn = document.getElementById('stopBtn');
+      const status = document.getElementById('voiceStatus');
+      function speakAnswer() {{
+        if (!('speechSynthesis' in window)) {{
+          status.textContent = 'Is browser mein voice support nahi hai'; return;
+        }}
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(speechText);
+        const voices = window.speechSynthesis.getVoices();
+        const hindiVoices = voices.filter(v => /^hi(-|_)/i.test(v.lang));
+        const pool = hindiVoices.length ? hindiVoices : voices.filter(v => /en-IN/i.test(v.lang));
+        let chosen = null;
+        if (voiceStyle === 'Female') {{
+          chosen = pool.find(v => /female|woman|heera|kalpana|priya/i.test(v.name));
+        }} else if (voiceStyle === 'Male') {{
+          chosen = pool.find(v => /male|man|ravi|hemant/i.test(v.name));
+        }}
+        utterance.lang = chosen ? chosen.lang : (pool[0] ? pool[0].lang : 'hi-IN');
+        if (chosen || pool[0]) utterance.voice = chosen || pool[0];
+        utterance.rate = 0.96;
+        utterance.pitch = voiceStyle === 'Female' ? 1.08 : 0.96;
+        utterance.onstart = () => status.textContent = ' बोल रहा है…';
+        utterance.onend = () => status.textContent = 'Playback complete';
+        utterance.onerror = () => status.textContent = 'Voice unavailable — browser voice settings check karein';
+        window.speechSynthesis.speak(utterance);
+      }}
+      speakBtn.addEventListener('click', speakAnswer);
+      stopBtn.addEventListener('click', () => {{ window.speechSynthesis.cancel(); status.textContent = 'Stopped'; }});
+    </script>
+    """
+    components.html(component_html, height=48, scrolling=False)
+
+
 def render_assistant_messages(limit=12):
-    for message in st.session_state.get("assistant_history", [])[-limit:]:
+    for index, message in enumerate(st.session_state.get("assistant_history", [])[-limit:]):
         with st.chat_message(message["role"]):
             st.markdown(message["content"])
+            if message["role"] == "assistant":
+                render_speech_control(message["content"], key=f"assistant_speech_{index}")
 
 
 # =========================================================
@@ -1302,6 +1351,14 @@ with st.container(key="floating_assistant_dock"):
         status_col1, status_col2 = st.columns(2)
         status_col1.caption("◉ Dashboard context")
         status_col2.caption("◇ Educational research")
+
+        st.selectbox(
+            "Assistant voice",
+            ["Auto", "Female", "Male"],
+            index=0,
+            key="assistant_voice_style",
+            help="Voice browser/device mein available Hindi voices par depend karegi."
+        )
 
         history_col, new_col = st.columns([3, 1])
         saved_chats = list_assistant_chats()
